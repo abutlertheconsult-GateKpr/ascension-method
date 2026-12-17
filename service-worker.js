@@ -1,47 +1,77 @@
-// ============================================================
-// ASCENSION METHOD — SERVICE WORKER
-// Caches all app files for full offline use after first load
-// ============================================================
 
-const CACHE_NAME = 'ascension-v21.S01.L01.F01';
+const CACHE_NAME = 'ascension-v22';
+const CACHE_PREFIX = 'ascension-';
 const BASE_PATH = new URL('.', self.location.href).pathname.replace(/\/$/, '');
 
-// Files to cache on install
 const ASSETS = [
   BASE_PATH + '/index.html',
   BASE_PATH + '/manifest.json'
 ];
 
-// INSTALL — cache core files
+// INSTALL
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS))
   );
-  self.skipWaiting();
 });
 
-// ACTIVATE — clean up old caches
+// Wait for the user's approval before activating an update.
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+// ACTIVATE
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
       Promise.all(
-        keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
+        keys
+          .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .map(key => caches.delete(key))
       )
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-// FETCH — serve from cache, fall back to network
+// FETCH
 self.addEventListener('fetch', event => {
-  event.respondWith(
-    caches.match(event.request).then(cached => {
-      return cached || fetch(event.request).then(response => {
-        // Cache new requests as they come in
-        const clone = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+  const request = event.request;
+
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  // Only handle this app's own files.
+  if (url.origin !== self.location.origin) return;
+
+  // Always check the network first for page navigation.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request).then(response => {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
         return response;
-      });
-    }).catch(() => caches.match(BASE_PATH + '/index.html'))
+      }).catch(() =>
+        caches.match(request).then(cached =>
+          cached || caches.match(BASE_PATH + '/index.html')
+        )
+      )
+    );
+    return;
+  }
+
+  // Other files: use cache, then network.
+  event.respondWith(
+    caches.match(request).then(cached =>
+      cached || fetch(request).then(response => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        }
+        return response;
+      })
+    )
   );
 });

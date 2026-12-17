@@ -528,7 +528,35 @@ body{font-family:var(--font-b);background:var(--off-white);color:var(--black);mi
 /* TOAST / XP FLASH */
 .toast{position:fixed;bottom:85px;left:50%;transform:translateX(-50%) translateY(12px);background:var(--black);border-left:3px solid var(--rust);padding:8px 15px;font-family:var(--font-o);font-size:12px;font-weight:400;letter-spacing:0.09em;text-transform:uppercase;color:var(--white);opacity:0;transition:all 0.26s cubic-bezier(.16,1,.3,1);pointer-events:none;z-index:950;white-space:nowrap;max-width:90vw}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-
+.update-banner{
+  position:fixed;
+  bottom:85px;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  align-items:center;
+  gap:14px;
+  background:var(--black);
+  border-left:3px solid var(--rust);
+  padding:12px 16px;
+  color:var(--white);
+  font-family:var(--font-o);
+  font-size:11px;
+  z-index:1000;
+  max-width:90vw;
+}
+.update-banner[hidden]{display:none}
+#update-now{
+  padding:7px 12px;
+  background:var(--rust);
+  border:none;
+  color:var(--white);
+  cursor:pointer;
+  font-family:var(--font-d);
+  font-size:11px;
+  text-transform:uppercase;
+  white-space:nowrap;
+}
 /* MODALS */
 .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:800;display:flex;align-items:flex-end;opacity:0;pointer-events:none;transition:opacity 0.26s}
 .modal-overlay.open{opacity:1;pointer-events:all}
@@ -682,6 +710,10 @@ body{font-family:var(--font-b);background:var(--off-white);color:var(--black);mi
 </head>
 <body>
 <div class="toast" id="toast"></div>
+<div id="update-banner" class="update-banner" hidden>
+  <span>A new version is available.</span>
+  <button id="update-now">Update Now</button>
+</div>
 <div class="app">
 
 <!-- HEADER -->
@@ -3803,15 +3835,56 @@ if(nav){
 
 if('serviceWorker' in navigator){
   const isLocalPreview=['localhost','127.0.0.1'].includes(location.hostname);
+
   if(isLocalPreview){
     navigator.serviceWorker.getRegistrations().then(registrations=>{
       registrations.forEach(registration=>registration.unregister());
     });
   }else{
-    window.addEventListener('load',()=>{
-      navigator.serviceWorker.register('./service-worker.js')
-        .then(reg=>console.log('SW registered'))
-        .catch(err=>console.log('SW error:',err));
+    let refreshing=false;
+
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{
+      if(refreshing)return;
+      refreshing=true;
+      window.location.reload();
+    });
+
+    window.addEventListener('load',async()=>{
+      try{
+        const reg=await navigator.serviceWorker.register('./service-worker.js');
+        const banner=document.getElementById('update-banner');
+        const updateButton=document.getElementById('update-now');
+
+        function showUpdate(){
+          banner.hidden=false;
+        }
+
+        if(reg.waiting){
+          showUpdate();
+        }
+
+        reg.addEventListener('updatefound',()=>{
+          const worker=reg.installing;
+          if(worker){
+            worker.addEventListener('statechange',()=>{
+              if(worker.state==='installed' && navigator.serviceWorker.controller){
+                showUpdate();
+              }
+            });
+          }
+        });
+
+        updateButton.addEventListener('click',()=>{
+          if(reg.waiting){
+            reg.waiting.postMessage({type:'SKIP_WAITING'});
+          }
+        });
+
+        reg.update();
+
+      }catch(err){
+        console.log('SW error:',err);
+      }
     });
   }
 }
