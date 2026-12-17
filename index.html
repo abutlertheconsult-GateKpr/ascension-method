@@ -3943,13 +3943,45 @@ if('serviceWorker' in navigator){
           }
         });
 
+        let availableVersion = null;
         updateButton.addEventListener('click',()=>{
+          if(availableVersion !== null){
+            localStorage.setItem('ascensionVersion', String(availableVersion));
+          }
+
           if(reg.waiting){
             reg.waiting.postMessage({type:'SKIP_WAITING'});
+          }else{
+            window.location.reload();
           }
         });
 
-        reg.update();
+        const CURRENT_VERSION = localStorage.getItem('ascensionVersion') || '22';
+
+async function checkAppVersion(){
+  try{
+    const response = await fetch('./version.json?t=' + Date.now(), {
+      cache:'no-store'
+    });
+
+    if(!response.ok)return;
+
+    const data = await response.json();
+
+    if(Number(data.version) > Number(CURRENT_VERSION)){
+      availableVersion = data.version;
+      showUpdate();
+    }else{
+      banner.hidden = true;
+    }
+  }catch(err){
+    console.log('Version check failed:',err);
+  }
+}
+
+checkAppVersion();
+setInterval(checkAppVersion, 60000);
+reg.update();
 
       }catch(err){
         console.log('SW error:',err);

@@ -45,6 +45,10 @@ self.addEventListener('fetch', event => {
 
   // Only handle this app's own files.
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/version.json')) {
+  event.respondWith(fetch(request, {cache:'no-store'}));
+  return;
+}
 
   // Always check the network first for page navigation.
   if (request.mode === 'navigate') {
